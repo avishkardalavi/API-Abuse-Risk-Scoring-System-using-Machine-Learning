@@ -1,0 +1,224 @@
+"""
+Model Evaluation and Analysis Module
+"""
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+from sklearn.metrics import (
+    confusion_matrix, classification_report, 
+    roc_curve, precision_recall_curve
+)
+import joblib
+import warnings
+warnings.filterwarnings('ignore')
+
+from config import *
+from data_preprocessing import DataPreprocessor
+
+class ModelEvaluator:
+    """Evaluate and analyze model performance"""
+    
+    def __init__(self):
+        self.models = {}
+        self.preprocessor = DataPreprocessor()
+        self.metrics = {}
+        
+    def load_models(self):
+        """Load trained models"""
+        print("\n" + "="*60)
+        print("LOADING MODELS")
+        print("="*60)
+        
+        try:
+            for model_name, file_path in MODEL_FILES.items():
+                if model_name in ['random_forest', 'xgboost', 'gradient_boosting']:
+                    self.models[model_name] = joblib.load(file_path)
+                    print(f"  ✓ Loaded {model_name}")
+            
+            # Load preprocessor
+            self.preprocessor.load_preprocessor()
+            
+            # Load metrics
+            metrics_file = MODEL_DIR / 'metrics.joblib'
+            self.metrics = joblib.load(metrics_file)
+            
+            print("="*60)
+            return True
+        except Exception as e:
+            print(f"  ✗ Error loading models: {e}")
+            return False
+    
+    def evaluate_model(self, model_name: str, X_test: np.ndarray, y_test: np.ndarray):
+        """Detailed evaluation of a single model"""
+        print(f"\n{'='*60}")
+        print(f"EVALUATING: {model_name.upper()}")
+        print(f"{'='*60}")
+        
+        model = self.models[model_name]
+        
+        # Predictions
+        y_pred = model.predict(X_test)
+        y_pred_proba = model.predict_proba(X_test)[:, 1]
+        
+        # Classification Report
+        print("\nClassification Report:")
+        print("-"*60)
+        print(classification_report(y_test, y_pred, 
+                                   target_names=['Normal', 'Abuse']))
+        
+        # Confusion Matrix
+        cm = confusion_matrix(y_test, y_pred)
+        print("\nConfusion Matrix:")
+        print("-"*60)
+        print(f"                Predicted")
+        print(f"              Normal  Abuse")
+        print(f"Actual Normal  {cm[0,0]:>6}  {cm[0,1]:>5}")
+        print(f"       Abuse   {cm[1,0]:>6}  {cm[1,1]:>5}")
+        print("-"*60)
+        
+        # Calculate additional metrics
+        tn, fp, fn, tp = cm.ravel()
+        specificity = tn / (tn + fp) if (tn + fp) > 0 else 0
+        npv = tn / (tn + fn) if (tn + fn) > 0 else 0
+        
+        print(f"\nAdditional Metrics:")
+        print(f"  • True Positives:  {tp}")
+        print(f"  • True Negatives:  {tn}")
+        print(f"  • False Positives: {fp}")
+        print(f"  • False Negatives: {fn}")
+        print(f"  • Specificity:     {specificity:.4f}")
+        print(f"  • NPV:             {npv:.4f}")
+        
+        print(f"{'='*60}")
+    
+    def compare_models(self):
+        """Compare all models"""
+        print("\n" + "="*70)
+        print("MODEL COMPARISON")
+        print("="*70)
+        
+        if not self.metrics:
+            print("  ✗ No metrics available. Train models first.")
+            return
+        
+        # Create comparison table
+        comparison_df = pd.DataFrame(self.metrics).T
+        comparison_df = comparison_df.round(4)
+        
+        print("\n" + comparison_df.to_string())
+        
+        # Find best model for each metric
+        print("\n" + "-"*70)
+        print("Best Models by Metric:")
+        print("-"*70)
+        for metric in comparison_df.columns:
+            best_model = comparison_df[metric].idxmax()
+            best_score = comparison_df[metric].max()
+            print(f"  • {metric.capitalize():<15}: {best_model:<20} ({best_score:.4f})")
+        
+        print("="*70)
+    
+    def feature_importance(self, model_name: str = 'random_forest', top_n: int = 15):
+        """Display feature importance"""
+        print(f"\n{'='*60}")
+        print(f"FEATURE IMPORTANCE: {model_name.upper()}")
+        print(f"{'='*60}")
+        
+        model = self.models.get(model_name)
+        if model is None:
+            print(f"  ✗ Model {model_name} not found")
+            return
+        
+        # Get feature importance
+        if hasattr(model, 'feature_importances_'):
+            importances = model.feature_importances_
+            feature_names = self.preprocessor.feature_names
+            
+            # Create DataFrame
+            importance_df = pd.DataFrame({
+                'feature': feature_names,
+                'importance': importances
+            }).sort_values('importance', ascending=False)
+            
+            # Display top N features
+            print(f"\nTop {top_n} Most Important Features:")
+            print("-"*60)
+            for idx, row in importance_df.head(top_n).iterrows():
+                bar = '█' * int(row['importance'] * 100)
+                print(f"{row['feature']:<30} {bar} {row['importance']:.4f}")
+            
+            print("="*60)
+            
+            return importance_df
+        else:
+            print("  ✗ Model does not support feature importance")
+    
+    def analyze_predictions(self, model_name: str, X_test: np.ndarray, 
+                          y_test: np.ndarray, sample_size: int = 10):
+        """Analyze sample predictions"""
+        print(f"\n{'='*60}")
+        print(f"SAMPLE PREDICTIONS: {model_name.upper()}")
+        print(f"{'='*60}")
+        
+        model = self.models[model_name]
+        y_pred = model.predict(X_test[:sample_size])
+        y_pred_proba = model.predict_proba(X_test[:sample_size])[:, 1]
+        
+        print(f"\n{'Actual':<10} {'Predicted':<12} {'Risk Score':<12} {'Status'}")
+        print("-"*60)
+        
+        for i in range(sample_size):
+            actual = 'Abuse' if y_test[i] == 1 else 'Normal'
+            predicted = 'Abuse' if y_pred[i] == 1 else 'Normal'
+            risk_score = int(y_pred_proba[i] * 100)
+            status = '✓' if y_test[i] == y_pred[i] else '✗'
+            
+            print(f"{actual:<10} {predicted:<12} {risk_score:<12} {status}")
+        
+        print("="*60)
+    
+    def generate_report(self):
+        """Generate comprehensive evaluation report"""
+        print("\n" + "="*70)
+        print("COMPREHENSIVE EVALUATION REPORT")
+        print("="*70)
+        
+        # Load models
+        if not self.load_models():
+            return
+        
+        # Load test data
+        print("\nLoading test data...")
+        df = self.preprocessor.load_data()
+        X, y = self.preprocessor.preprocess(df, fit=False)
+        
+        # Use last 20% as test set (mimicking original split)
+        test_size = int(len(X) * TRAIN_TEST_SPLIT)
+        X_test = X[-test_size:]
+        y_test = y[-test_size:]
+        
+        # Compare models
+        self.compare_models()
+        
+        # Evaluate each model
+        for model_name in self.models.keys():
+            self.evaluate_model(model_name, X_test, y_test)
+        
+        # Feature importance
+        self.feature_importance('random_forest', top_n=15)
+        
+        # Sample predictions
+        self.analyze_predictions('random_forest', X_test, y_test, sample_size=10)
+        
+        print("\n" + "="*70)
+        print("✓ EVALUATION REPORT COMPLETED")
+        print("="*70 + "\n")
+
+def main():
+    """Main evaluation function"""
+    evaluator = ModelEvaluator()
+    evaluator.generate_report()
+
+if __name__ == "__main__":
+    main()

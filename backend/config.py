@@ -1,0 +1,97 @@
+"""
+Configuration settings for API Abuse Risk Scoring System
+"""
+import os
+from pathlib import Path
+
+# Base directory
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Data paths
+DATA_DIR = BASE_DIR / 'data'
+MODEL_DIR = BASE_DIR / 'backend' / 'models'
+DATA_FILE = DATA_DIR / 'api_requests.csv'
+
+# Create directories if they don't exist
+MODEL_DIR.mkdir(parents=True, exist_ok=True)
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+# Model settings
+MODEL_CONFIG = {
+    'random_forest': {
+        'n_estimators': 200,
+        'max_depth': 20,
+        'min_samples_split': 5,
+        'min_samples_leaf': 2,
+        'random_state': 42
+    },
+    'xgboost': {
+        'n_estimators': 200,
+        'max_depth': 10,
+        'learning_rate': 0.1,
+        'subsample': 0.8,
+        'colsample_bytree': 0.8,
+        'random_state': 42
+    },
+    'gradient_boosting': {
+        'n_estimators': 150,
+        'max_depth': 8,
+        'learning_rate': 0.1,
+        'min_samples_split': 5,
+        'random_state': 42
+    }
+}
+
+# Feature engineering settings
+FEATURE_CONFIG = {
+    'ip_frequency_window': '1H',  # Time window for IP frequency
+    'endpoint_categories': ['users', 'auth', 'data', 'admin', 'api'],
+    'status_code_groups': {
+        'success': [200, 201, 202, 204],
+        'redirect': [301, 302, 303, 304, 307, 308],
+        'client_error': [400, 401, 403, 404, 405, 409, 422, 429],
+        'server_error': [500, 501, 502, 503, 504]
+    }
+}
+
+# Risk score thresholds
+RISK_THRESHOLDS = {
+    'low': 30,
+    'medium': 60,
+    'high': 100
+}
+
+# Training settings
+TRAIN_TEST_SPLIT = 0.2
+VALIDATION_SPLIT = 0.1
+RANDOM_STATE = 42
+
+# API settings
+API_HOST = '0.0.0.0'
+API_PORT = 5000
+DEBUG_MODE = True
+
+# Feature columns expected in the dataset
+EXPECTED_FEATURES = [
+    'ip_address',
+    'endpoint',
+    'method',
+    'status_code',
+    'response_time',
+    'payload_size',
+    'user_agent',
+    'timestamp'
+]
+
+# Target column
+TARGET_COLUMN = 'is_abuse'
+
+# Model file names
+MODEL_FILES = {
+    'random_forest': MODEL_DIR / 'random_forest_model.joblib',
+    'xgboost': MODEL_DIR / 'xgboost_model.joblib',
+    'gradient_boosting': MODEL_DIR / 'gradient_boosting_model.joblib',
+    'scaler': MODEL_DIR / 'scaler.joblib',
+    'feature_names': MODEL_DIR / 'feature_names.joblib',
+    'label_encoders': MODEL_DIR / 'label_encoders.joblib'
+}
