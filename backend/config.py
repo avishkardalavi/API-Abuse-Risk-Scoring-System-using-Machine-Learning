@@ -19,10 +19,11 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 # Model settings
 MODEL_CONFIG = {
     'random_forest': {
-        'n_estimators': 200,
-        'max_depth': 20,
-        'min_samples_split': 5,
-        'min_samples_leaf': 2,
+        'n_estimators': 400,
+        'max_depth': 18,
+        'min_samples_split': 4,
+        'min_samples_leaf': 1,
+        'class_weight': 'balanced',
         'random_state': 42
     },
     'xgboost': {

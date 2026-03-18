@@ -152,7 +152,7 @@ class ModelTrainer:
         if self.audit_report.get('warnings'):
             print("  - Label audit warnings:")
             for warning in self.audit_report['warnings']:
-                print(f"    • {warning}")
+                print(f"    WARNING: {warning}")
         
         # Split raw data before fitting preprocessing artifacts
         print(f"\n[Step 2] Creating {HOLDOUT_STRATEGY}-based holdout split...")

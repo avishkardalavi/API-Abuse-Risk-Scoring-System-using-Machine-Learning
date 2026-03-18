@@ -217,10 +217,10 @@ class DataPreprocessor:
             state = joblib.load(MODEL_FILES['preprocessor_state'])
             self.response_time_median = float(state.get('response_time_median', 0.0))
             self.imputation_values = state.get('imputation_values', {})
-            print(f"✓ Loaded preprocessor artifacts from {MODEL_DIR}")
+            print(f"Loaded preprocessor artifacts from {MODEL_DIR}")
             return True
         except:
-            print(f"⚠ Could not load preprocessor artifacts")
+            print(f"Could not load preprocessor artifacts")
             return False
 
 def main():
@@ -242,7 +242,7 @@ def main():
     preprocessor.save_preprocessor()
     
     print("\n" + "="*60)
-    print("✓ All tests passed!")
+    print("All tests passed!")
     print("="*60 + "\n")
 
 if __name__ == "__main__":

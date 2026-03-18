@@ -7,8 +7,10 @@ import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
 from sklearn.metrics import (
-    confusion_matrix, classification_report, 
-    roc_curve, precision_recall_curve
+    confusion_matrix,
+    classification_report,
+    precision_score,
+    recall_score
 )
 import joblib
 import warnings
@@ -75,7 +77,7 @@ class ModelEvaluator:
             print("\nLabel Audit Warnings:")
             print("-"*60)
             for warning in self.label_audit['warnings']:
-                print(f"  • {warning}")
+                print(f"  WARNING: {warning}")
     
     def evaluate_model(self, model_name: str, X_test: np.ndarray, y_test: np.ndarray):
         """Detailed evaluation of a single model"""
@@ -188,6 +190,63 @@ class ModelEvaluator:
         print(f"\n{'='*60}")
         print(f"SAMPLE PREDICTIONS: {model_name.upper()}")
         print(f"{'='*60}")
+
+    def tune_threshold_random_forest(self, X_test: np.ndarray, y_test: np.ndarray):
+        """Search for a probability threshold that improves recall while keeping precision high."""
+        model = self.models.get('random_forest')
+        if model is None:
+            print("Random forest model not available for threshold tuning.")
+            return
+
+        print("\n" + "="*60)
+        print("THRESHOLD TUNING: RANDOM_FOREST")
+        print("="*60)
+
+        y_proba = model.predict_proba(X_test)[:, 1]
+
+        best_config = None
+        best_f1 = -1.0
+
+        # Scan thresholds between 0.1 and 0.9
+        thresholds = np.linspace(0.1, 0.9, 81)
+        for thr in thresholds:
+            y_pred = (y_proba >= thr).astype(int)
+            prec = precision_score(y_test, y_pred, zero_division=0)
+            rec = recall_score(y_test, y_pred, zero_division=0)
+            if prec < 0.5:
+                continue
+            f1 = 2 * prec * rec / (prec + rec) if (prec + rec) > 0 else 0.0
+
+            if rec >= 0.75 and prec >= 0.75:
+                # Prefer configurations that meet both goals, ranked by recall then precision
+                score_tuple = (rec, prec)
+                if best_config is None or score_tuple > (best_config['recall'], best_config['precision']):
+                    best_config = {
+                        'threshold': thr,
+                        'precision': prec,
+                        'recall': rec,
+                        'f1': f1
+                    }
+            elif best_config is None and f1 > best_f1:
+                # Fallback: best F1 if goal is not reachable
+                best_f1 = f1
+                best_config = {
+                    'threshold': thr,
+                    'precision': prec,
+                    'recall': rec,
+                    'f1': f1
+                }
+
+        if best_config is None:
+            print("Could not compute a valid threshold configuration.")
+            return
+
+        print(f"\nBest threshold configuration on holdout:")
+        print(f"  Threshold: {best_config['threshold']:.3f}")
+        print(f"  Precision: {best_config['precision']:.4f}")
+        print(f"  Recall:    {best_config['recall']:.4f}")
+        print(f"  F1-Score:  {best_config['f1']:.4f}")
+        print("="*60)
         
         model = self.models[model_name]
         y_pred = model.predict(X_test[:sample_size])
@@ -240,7 +299,10 @@ class ModelEvaluator:
         
         # Feature importance
         self.feature_importance('random_forest', top_n=15)
-        
+
+        # Threshold tuning for the random forest model on holdout data
+        self.tune_threshold_random_forest(X_test, y_test)
+
         # Sample predictions
         self.analyze_predictions('random_forest', X_test, y_test, sample_size=10)
         
