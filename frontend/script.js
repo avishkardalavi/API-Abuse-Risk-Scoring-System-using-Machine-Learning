@@ -3,10 +3,25 @@ const API_BASE_URL = 'http://localhost:5000/api';
 
 // Global variables
 let metricsChart = null;
+let allMetrics = {};
+let selectedModel = 'random_forest';
+
+const metricNames = ['accuracy', 'precision', 'recall', 'f1_score', 'auc_roc'];
+const metricLabels = {
+    accuracy: 'Accuracy',
+    precision: 'Precision',
+    recall: 'Recall',
+    f1_score: 'F1-Score',
+    auc_roc: 'AUC-ROC'
+};
 
 // Initialize on page load
 document.addEventListener('DOMContentLoaded', function() {
     console.log('🚀 API Abuse Risk Scoring System Initialized');
+
+    const modelSelect = document.getElementById('modelSelect');
+    selectedModel = modelSelect.value;
+    modelSelect.addEventListener('change', handleModelChange);
     
     // Load initial data
     loadStatistics();
@@ -52,9 +67,6 @@ async function loadStatistics() {
         animateValue('totalRequests', 0, data.total_requests, 1000);
         animateValue('abuseCount', 0, data.abuse_cases, 1000);
         animateValue('normalCount', 0, data.normal_cases, 1000);
-        
-        // This will be updated from metrics
-        loadAccuracy();
     } catch (error) {
         console.error('Failed to load statistics:', error);
         document.getElementById('totalRequests').textContent = '-';
@@ -85,101 +97,98 @@ async function loadMetrics() {
     try {
         const response = await fetch(`${API_BASE_URL}/metrics`);
         const data = await response.json();
-        
-        displayMetrics(data.metrics);
-        createMetricsChart(data.metrics);
+
+        allMetrics = data.metrics || {};
+        updateMetricsView(selectedModel);
     } catch (error) {
         console.error('Failed to load metrics:', error);
         showToast('Failed to load model metrics', 'error');
     }
 }
 
-// Load accuracy for stats
-async function loadAccuracy() {
-    try {
-        const response = await fetch(`${API_BASE_URL}/metrics`);
-        const data = await response.json();
-        
-        // Get best accuracy from all models
-        let bestAccuracy = 0;
-        for (const model in data.metrics) {
-            if (data.metrics[model].accuracy > bestAccuracy) {
-                bestAccuracy = data.metrics[model].accuracy;
-            }
-        }
-        
-        document.getElementById('accuracy').textContent = (bestAccuracy * 100).toFixed(2) + '%';
-    } catch (error) {
-        console.error('Failed to load accuracy:', error);
+function handleModelChange(event) {
+    selectedModel = event.target.value;
+    updateMetricsView(selectedModel);
+}
+
+function updateMetricsView(modelName) {
+    if (!allMetrics || Object.keys(allMetrics).length === 0) {
+        return;
     }
+
+    const availableModels = Object.keys(allMetrics);
+    const resolvedModel = allMetrics[modelName] ? modelName : availableModels[0];
+    selectedModel = resolvedModel;
+
+    const modelSelect = document.getElementById('modelSelect');
+    if (modelSelect && modelSelect.value !== resolvedModel) {
+        modelSelect.value = resolvedModel;
+    }
+
+    displayMetrics(allMetrics, resolvedModel);
+    updateAccuracy(resolvedModel);
+    updateSelectedMetricsModel(resolvedModel);
+    createMetricsChart(allMetrics, resolvedModel);
+}
+
+function updateSelectedMetricsModel(modelName) {
+    const label = formatModelName(modelName);
+    document.getElementById('selectedMetricsModel').textContent = label;
+}
+
+function updateAccuracy(modelName) {
+    const accuracy = allMetrics?.[modelName]?.accuracy;
+    document.getElementById('accuracy').textContent =
+        accuracy !== undefined ? `${(accuracy * 100).toFixed(2)}%` : '-';
 }
 
 // Display metrics
-function displayMetrics(metrics) {
+function displayMetrics(metrics, modelName) {
     const metricsGrid = document.getElementById('metricsGrid');
     metricsGrid.innerHTML = '';
-    
-    const metricNames = ['accuracy', 'precision', 'recall', 'f1_score', 'auc_roc'];
-    const metricLabels = {
-        'accuracy': 'Accuracy',
-        'precision': 'Precision',
-        'recall': 'Recall',
-        'f1_score': 'F1-Score',
-        'auc_roc': 'AUC-ROC'
-    };
-    
-    // Calculate average metrics across all models
-    const avgMetrics = {};
-    metricNames.forEach(metric => {
-        let sum = 0;
-        let count = 0;
-        for (const model in metrics) {
-            if (metrics[model][metric] !== undefined) {
-                sum += metrics[model][metric];
-                count++;
-            }
-        }
-        avgMetrics[metric] = count > 0 ? sum / count : 0;
-    });
-    
-    // Display average metrics
+
+    const modelMetrics = metrics[modelName];
+    if (!modelMetrics) {
+        return;
+    }
+
     metricNames.forEach(metric => {
         const metricItem = document.createElement('div');
         metricItem.className = 'metric-item';
         metricItem.innerHTML = `
             <span class="metric-label">${metricLabels[metric]}</span>
-            <span class="metric-value">${(avgMetrics[metric] * 100).toFixed(2)}%</span>
+            <span class="metric-value">${(modelMetrics[metric] * 100).toFixed(2)}%</span>
         `;
         metricsGrid.appendChild(metricItem);
     });
 }
 
 // Create metrics chart
-function createMetricsChart(metrics) {
+function createMetricsChart(metrics, highlightedModel) {
     const ctx = document.getElementById('metricsChart').getContext('2d');
-    
+
     // Prepare data
     const models = Object.keys(metrics);
     const datasets = [
         {
             label: 'Accuracy',
             data: models.map(m => (metrics[m].accuracy * 100).toFixed(2)),
-            backgroundColor: 'rgba(37, 99, 235, 0.7)',
+            backgroundColor: models.map(m => m === highlightedModel ? 'rgba(37, 99, 235, 0.8)' : 'rgba(37, 99, 235, 0.25)'),
         },
         {
             label: 'Precision',
             data: models.map(m => (metrics[m].precision * 100).toFixed(2)),
-            backgroundColor: 'rgba(16, 185, 129, 0.7)',
+            backgroundColor: models.map(m => m === highlightedModel ? 'rgba(16, 185, 129, 0.8)' : 'rgba(16, 185, 129, 0.25)'),
         },
         {
             label: 'Recall',
             data: models.map(m => (metrics[m].recall * 100).toFixed(2)),
-            backgroundColor: 'rgba(245, 158, 11, 0.7)',
+            backgroundColor: models.map(m => m === highlightedModel ? 'rgba(245, 158, 11, 0.8)' : 'rgba(245, 158, 11, 0.25)'),
         },
         {
             label: 'F1-Score',
             data: models.map(m => (metrics[m].f1_score * 100).toFixed(2)),
-            backgroundColor: 'rgba(239, 68, 68, 0.7)',
+            backgroundColor: models.map(m => m === highlightedModel ? 'rgba(239, 68, 68, 0.8)' : 'rgba(239, 68, 68, 0.25)'),
         }
     ];
     
@@ -201,7 +210,7 @@ function createMetricsChart(metrics) {
             plugins: {
                 title: {
                     display: true,
-                    text: 'Model Performance Comparison',
+                    text: `Holdout Model Performance Comparison (${formatModelName(highlightedModel)} highlighted)`,
                     font: {
                         size: 16,
                         weight: 'bold'
@@ -267,6 +276,7 @@ async function handlePrediction(event) {
         
         const result = await response.json();
         displayRiskResult(result);
+        updateMetricsView(result.model_used);
         showToast('Risk assessment completed successfully', 'success');
         
     } catch (error) {
@@ -405,6 +415,13 @@ function formatNumber(num) {
         return (num / 1000).toFixed(1) + 'K';
     }
     return num.toString();
+}
+
+function formatModelName(modelName) {
+    return modelName
+        .split('_')
+        .map(part => part.charAt(0).toUpperCase() + part.slice(1))
+        .join(' ');
 }
 
 // Utility function to generate random test data

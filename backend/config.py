@@ -66,6 +66,11 @@ TRAIN_TEST_SPLIT = 0.2
 VALIDATION_SPLIT = 0.1
 RANDOM_STATE = 42
 
+# Holdout evaluation settings
+HOLDOUT_STRATEGY = 'time'
+HOLDOUT_TIMESTAMP_COLUMN = 'timestamp'
+HOLDOUT_ID_COLUMN = 'request_id'
+
 # API settings
 API_HOST = '0.0.0.0'
 API_PORT = 5000
@@ -83,6 +88,34 @@ EXPECTED_FEATURES = [
     'timestamp'
 ]
 
+# Curated model features. Aggregate IP-history and payload-derived features are
+# intentionally excluded because they leak global context or act as direct label proxies.
+MODEL_FEATURE_COLUMNS = [
+    'ip_first_octet',
+    'ip_second_octet',
+    'ip_is_private',
+    'endpoint_length',
+    'endpoint_depth',
+    'has_query_params',
+    'has_admin',
+    'has_api',
+    'endpoint_encoded',
+    'method_encoded',
+    'status_code',
+    'status_category_encoded',
+    'is_error',
+    'response_time',
+    'response_time_log',
+    'is_slow_response',
+    'ua_is_bot',
+    'ua_is_mobile',
+    'ua_length',
+    'hour',
+    'day_of_week',
+    'is_weekend',
+    'is_night'
+]
+
 # Target column
 TARGET_COLUMN = 'is_abuse'
 
@@ -93,5 +126,9 @@ MODEL_FILES = {
     'gradient_boosting': MODEL_DIR / 'gradient_boosting_model.joblib',
     'scaler': MODEL_DIR / 'scaler.joblib',
     'feature_names': MODEL_DIR / 'feature_names.joblib',
-    'label_encoders': MODEL_DIR / 'label_encoders.joblib'
+    'label_encoders': MODEL_DIR / 'label_encoders.joblib',
+    'preprocessor_state': MODEL_DIR / 'preprocessor_state.joblib'
 }
+
+HOLDOUT_METADATA_FILE = MODEL_DIR / 'holdout_metadata.joblib'
+LABEL_AUDIT_FILE = MODEL_DIR / 'label_audit.json'

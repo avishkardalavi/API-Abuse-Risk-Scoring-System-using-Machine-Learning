@@ -4,7 +4,6 @@ Data Preprocessing Module for API Abuse Risk Scoring
 import pandas as pd
 import numpy as np
 from sklearn.preprocessing import StandardScaler, LabelEncoder
-from sklearn.model_selection import train_test_split
 import joblib
 from typing import Tuple, Dict, Any
 import warnings
@@ -20,6 +19,8 @@ class DataPreprocessor:
         self.scaler = StandardScaler()
         self.label_encoders = {}
         self.feature_names = []
+        self.response_time_median = 0.0
+        self.imputation_values = {}
         
     def load_data(self, file_path: str = None) -> pd.DataFrame:
         """Load dataset from CSV file"""
@@ -28,17 +29,17 @@ class DataPreprocessor:
         
         try:
             df = pd.read_csv(file_path)
-            print(f"✓ Loaded {len(df)} records from {file_path}")
+            print(f"Loaded {len(df)} records from {file_path}")
             return df
         except FileNotFoundError:
-            print(f"⚠ Dataset not found. Creating sample data...")
+            print(f"Dataset not found. Creating sample data...")
             df = create_sample_data(20000)
             df.to_csv(DATA_FILE, index=False)
-            print(f"✓ Created sample dataset with {len(df)} records at {DATA_FILE}")
+            print(f"Created sample dataset with {len(df)} records at {DATA_FILE}")
             return df
     
-    def engineer_features(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Create advanced features from raw data"""
+    def engineer_features(self, df: pd.DataFrame, fit: bool = True) -> pd.DataFrame:
+        """Create row-level features that remain valid at inference time."""
         df = df.copy()
         
         # IP-based features
@@ -47,9 +48,6 @@ class DataPreprocessor:
         df['ip_first_octet'] = ip_features.apply(lambda x: x['ip_first_octet'])
         df['ip_second_octet'] = ip_features.apply(lambda x: x['ip_second_octet'])
         df['ip_is_private'] = ip_features.apply(lambda x: x['ip_is_private'])
-        
-        # IP frequency (requests per IP)
-        df['ip_frequency'] = df.groupby('ip_address')['ip_address'].transform('count')
         
         # Endpoint features
         print("  - Engineering endpoint features...")
@@ -85,23 +83,10 @@ class DataPreprocessor:
         
         # Response time features
         print("  - Engineering response time features...")
+        if fit or self.response_time_median == 0.0:
+            self.response_time_median = float(df['response_time'].median())
         df['response_time_log'] = np.log1p(df['response_time'])
-        df['is_slow_response'] = (df['response_time'] > df['response_time'].median()).astype(int)
-        
-        # Payload size features
-        print("  - Engineering payload size features...")
-        df['payload_size_log'] = np.log1p(df['payload_size'])
-        df['is_large_payload'] = (df['payload_size'] > df['payload_size'].quantile(0.75)).astype(int)
-        
-        # Request pattern features (by IP)
-        print("  - Engineering request pattern features...")
-        ip_stats = df.groupby('ip_address').agg({
-            'status_code': lambda x: (x >= 400).sum(),  # Error count
-            'response_time': 'mean',
-            'payload_size': 'mean'
-        }).reset_index()
-        ip_stats.columns = ['ip_address', 'ip_error_count', 'ip_avg_response_time', 'ip_avg_payload']
-        df = df.merge(ip_stats, on='ip_address', how='left')
+        df['is_slow_response'] = (df['response_time'] > self.response_time_median).astype(int)
         
         return df
     
@@ -127,31 +112,7 @@ class DataPreprocessor:
     
     def select_features(self, df: pd.DataFrame) -> pd.DataFrame:
         """Select final feature set for modeling"""
-        feature_columns = [
-            # IP features
-            'ip_first_octet', 'ip_second_octet', 'ip_is_private', 'ip_frequency',
-            'ip_error_count', 'ip_avg_response_time', 'ip_avg_payload',
-            
-            # Endpoint features
-            'endpoint_length', 'endpoint_depth', 'has_query_params', 
-            'has_admin', 'has_api', 'endpoint_encoded',
-            
-            # Method and status
-            'method_encoded', 'status_code', 'status_category_encoded', 'is_error',
-            
-            # Response and payload
-            'response_time', 'response_time_log', 'is_slow_response',
-            'payload_size', 'payload_size_log', 'is_large_payload',
-            
-            # User agent (if available)
-            'ua_is_bot', 'ua_is_mobile', 'ua_length',
-            
-            # Temporal (if available)
-            'hour', 'day_of_week', 'is_weekend', 'is_night'
-        ]
-        
-        # Select only columns that exist
-        selected_features = [col for col in feature_columns if col in df.columns]
+        selected_features = [col for col in MODEL_FEATURE_COLUMNS if col in df.columns]
         self.feature_names = selected_features
         
         return df[selected_features]
@@ -173,7 +134,7 @@ class DataPreprocessor:
         
         # Feature engineering
         print("\n1. Feature Engineering:")
-        df_features = self.engineer_features(df)
+        df_features = self.engineer_features(df, fit=fit)
         
         # Encode categorical features
         print("\n2. Encoding Categorical Features:")
@@ -186,7 +147,10 @@ class DataPreprocessor:
         
         # Handle missing values
         print("\n4. Handling Missing Values:")
-        X = X.fillna(X.median())
+        if fit:
+            self.imputation_values = X.median(numeric_only=True).to_dict()
+        fill_values = {col: self.imputation_values.get(col, 0.0) for col in X.columns}
+        X = X.fillna(fill_values)
         print(f"  - Filled missing values with median")
         
         # Scale features
@@ -204,10 +168,18 @@ class DataPreprocessor:
             y = None
         
         print("\n" + "="*60)
-        print(f"✓ Preprocessing complete! Shape: {X_scaled.shape}")
+        print(f"Preprocessing complete! Shape: {X_scaled.shape}")
         print("="*60 + "\n")
         
         return X_scaled, y
+
+    def fit_transform(self, df: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray]:
+        """Fit preprocessing artifacts on training data only."""
+        return self.preprocess(df, fit=True)
+
+    def transform(self, df: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray]:
+        """Transform unseen data using saved preprocessing artifacts."""
+        return self.preprocess(df, fit=False)
     
     def prepare_single_request(self, request_data: Dict[str, Any]) -> np.ndarray:
         """Prepare single request for prediction"""
@@ -220,8 +192,8 @@ class DataPreprocessor:
         if 'user_agent' not in df.columns:
             df['user_agent'] = 'unknown'
         
-        # Preprocess
-        X, _ = self.preprocess(df, fit=False)
+        # Preprocess using fitted training artifacts
+        X, _ = self.transform(df)
         
         return X
     
@@ -230,7 +202,11 @@ class DataPreprocessor:
         joblib.dump(self.scaler, MODEL_FILES['scaler'])
         joblib.dump(self.feature_names, MODEL_FILES['feature_names'])
         joblib.dump(self.label_encoders, MODEL_FILES['label_encoders'])
-        print(f"✓ Saved preprocessor artifacts to {MODEL_DIR}")
+        joblib.dump({
+            'response_time_median': self.response_time_median,
+            'imputation_values': self.imputation_values
+        }, MODEL_FILES['preprocessor_state'])
+        print(f"Saved preprocessor artifacts to {MODEL_DIR}")
     
     def load_preprocessor(self):
         """Load preprocessing artifacts"""
@@ -238,6 +214,9 @@ class DataPreprocessor:
             self.scaler = joblib.load(MODEL_FILES['scaler'])
             self.feature_names = joblib.load(MODEL_FILES['feature_names'])
             self.label_encoders = joblib.load(MODEL_FILES['label_encoders'])
+            state = joblib.load(MODEL_FILES['preprocessor_state'])
+            self.response_time_median = float(state.get('response_time_median', 0.0))
+            self.imputation_values = state.get('imputation_values', {})
             print(f"✓ Loaded preprocessor artifacts from {MODEL_DIR}")
             return True
         except:
@@ -257,7 +236,7 @@ def main():
     df = preprocessor.load_data()
     
     # Preprocess
-    X, y = preprocessor.preprocess(df)
+    X, y = preprocessor.fit_transform(df)
     
     # Save preprocessor
     preprocessor.save_preprocessor()

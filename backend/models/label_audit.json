@@ -1,0 +1,15 @@
+{
+  "target_column": "is_abuse",
+  "row_count": 20000,
+  "positive_rate": 0.5273,
+  "warnings": [
+    "payload_size exactly matches public.request_count; payload-derived features are excluded from training.",
+    "Rows with user_agent='Bot' are almost perfectly aligned with the abuse label.",
+    "status_code=401 has a very high abuse rate and may be a direct proxy for the label."
+  ],
+  "payload_matches_public_request_count": true,
+  "bot_abuse_rate": 1.0,
+  "bot_row_count": 3960,
+  "status_401_abuse_rate": 0.8066886242715987,
+  "status_401_count": 3947
+}

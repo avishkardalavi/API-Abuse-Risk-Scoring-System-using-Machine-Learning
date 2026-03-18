@@ -62,7 +62,7 @@
                     <div class="stat-icon">🎯</div>
                     <div class="stat-content">
                         <h3 class="stat-value" id="accuracy">-</h3>
-                        <p class="stat-label">Model Accuracy</p>
+                        <p class="stat-label">Selected Model Accuracy</p>
                     </div>
                 </div>
             </div>
@@ -195,6 +195,9 @@
             <!-- Model Performance Section -->
             <section class="section">
                 <h2 class="section-title">📈 Model Performance</h2>
+                <p class="section-subtitle">
+                    Holdout metrics for <strong id="selectedMetricsModel">Random Forest</strong>. These do not change per request; they change when you switch models or retrain.
+                </p>
                 
                 <div class="card">
                     <div class="metrics-grid" id="metricsGrid">
@@ -215,7 +218,7 @@
         <div class="container">
             <div class="footer-content">
                 <p><strong>API Abuse Risk Scoring System</strong> | Powered by Machine Learning</p>
-                <p style="margin-top: 0.5rem;">3 ML Models • 100% Accuracy • Real-time Detection</p>
+                <p style="margin-top: 0.5rem;">3 ML Models • Holdout-Tested Metrics • Real-time Detection</p>
                 <p style="margin-top: 0.5rem; font-size: 0.8rem;">&copy; 2026 All Rights Reserved</p>
             </div>
         </div>

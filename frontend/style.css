@@ -215,6 +215,17 @@ body {
     gap: 0.5rem;
 }
 
+.section-subtitle {
+    margin: -0.75rem 0 1.5rem;
+    color: var(--text-secondary);
+    font-size: 0.95rem;
+    line-height: 1.6;
+}
+
+.section-subtitle strong {
+    color: var(--text-primary);
+}
+
 /* Card */
 .card {
     background: var(--card-bg);
@@ -606,8 +617,6 @@ body {
 .footer-content strong {
     color: var(--text-primary);
     font-weight: 600;
-}
-    background: var(--danger-color);
 }
 
 /* Responsive */

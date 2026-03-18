@@ -1,6 +1,7 @@
 """
 Model Evaluation and Analysis Module
 """
+import json
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
@@ -15,6 +16,7 @@ warnings.filterwarnings('ignore')
 
 from config import *
 from data_preprocessing import DataPreprocessor
+from utils import restore_holdout_split
 
 class ModelEvaluator:
     """Evaluate and analyze model performance"""
@@ -23,6 +25,8 @@ class ModelEvaluator:
         self.models = {}
         self.preprocessor = DataPreprocessor()
         self.metrics = {}
+        self.holdout_metadata = {}
+        self.label_audit = {}
         
     def load_models(self):
         """Load trained models"""
@@ -34,7 +38,7 @@ class ModelEvaluator:
             for model_name, file_path in MODEL_FILES.items():
                 if model_name in ['random_forest', 'xgboost', 'gradient_boosting']:
                     self.models[model_name] = joblib.load(file_path)
-                    print(f"  ✓ Loaded {model_name}")
+                    print(f"  Loaded {model_name}")
             
             # Load preprocessor
             self.preprocessor.load_preprocessor()
@@ -42,12 +46,36 @@ class ModelEvaluator:
             # Load metrics
             metrics_file = MODEL_DIR / 'metrics.joblib'
             self.metrics = joblib.load(metrics_file)
+
+            if HOLDOUT_METADATA_FILE.exists():
+                self.holdout_metadata = joblib.load(HOLDOUT_METADATA_FILE)
+
+            if LABEL_AUDIT_FILE.exists():
+                with open(LABEL_AUDIT_FILE, 'r', encoding='utf-8') as audit_file:
+                    self.label_audit = json.load(audit_file)
             
             print("="*60)
             return True
         except Exception as e:
-            print(f"  ✗ Error loading models: {e}")
+            print(f"  Error loading models: {e}")
             return False
+
+    def print_holdout_summary(self):
+        """Print evaluation metadata for the saved holdout."""
+        if self.holdout_metadata:
+            print("\nHoldout Summary:")
+            print("-"*60)
+            print(f"  • Strategy: {self.holdout_metadata.get('strategy_used', HOLDOUT_STRATEGY)}")
+            print(f"  • Train rows: {self.holdout_metadata.get('train_size', 'unknown')}")
+            print(f"  • Holdout rows: {self.holdout_metadata.get('test_size_rows', 'unknown')}")
+            if self.holdout_metadata.get('holdout_start_timestamp'):
+                print(f"  • Holdout starts at: {self.holdout_metadata['holdout_start_timestamp']}")
+
+        if self.label_audit.get('warnings'):
+            print("\nLabel Audit Warnings:")
+            print("-"*60)
+            for warning in self.label_audit['warnings']:
+                print(f"  • {warning}")
     
     def evaluate_model(self, model_name: str, X_test: np.ndarray, y_test: np.ndarray):
         """Detailed evaluation of a single model"""
@@ -99,7 +127,7 @@ class ModelEvaluator:
         print("="*70)
         
         if not self.metrics:
-            print("  ✗ No metrics available. Train models first.")
+            print("  No metrics available. Train models first.")
             return
         
         # Create comparison table
@@ -127,7 +155,7 @@ class ModelEvaluator:
         
         model = self.models.get(model_name)
         if model is None:
-            print(f"  ✗ Model {model_name} not found")
+            print(f"  Model {model_name} not found")
             return
         
         # Get feature importance
@@ -152,7 +180,7 @@ class ModelEvaluator:
             
             return importance_df
         else:
-            print("  ✗ Model does not support feature importance")
+            print("  Model does not support feature importance")
     
     def analyze_predictions(self, model_name: str, X_test: np.ndarray, 
                           y_test: np.ndarray, sample_size: int = 10):
@@ -172,7 +200,7 @@ class ModelEvaluator:
             actual = 'Abuse' if y_test[i] == 1 else 'Normal'
             predicted = 'Abuse' if y_pred[i] == 1 else 'Normal'
             risk_score = int(y_pred_proba[i] * 100)
-            status = '✓' if y_test[i] == y_pred[i] else '✗'
+            status = 'OK' if y_test[i] == y_pred[i] else 'ERR'
             
             print(f"{actual:<10} {predicted:<12} {risk_score:<12} {status}")
         
@@ -191,12 +219,17 @@ class ModelEvaluator:
         # Load test data
         print("\nLoading test data...")
         df = self.preprocessor.load_data()
-        X, y = self.preprocessor.preprocess(df, fit=False)
-        
-        # Use last 20% as test set (mimicking original split)
-        test_size = int(len(X) * TRAIN_TEST_SPLIT)
-        X_test = X[-test_size:]
-        y_test = y[-test_size:]
+        _, holdout_df = restore_holdout_split(
+            df,
+            self.holdout_metadata,
+            target_column=TARGET_COLUMN,
+            timestamp_column=HOLDOUT_TIMESTAMP_COLUMN,
+            id_column=HOLDOUT_ID_COLUMN,
+            random_state=RANDOM_STATE
+        )
+        X_test, y_test = self.preprocessor.transform(holdout_df)
+
+        self.print_holdout_summary()
         
         # Compare models
         self.compare_models()

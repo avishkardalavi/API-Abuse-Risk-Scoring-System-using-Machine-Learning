@@ -35,24 +35,25 @@ def load_all_models():
         # Load models
         for model_name in ['random_forest', 'xgboost', 'gradient_boosting']:
             models[model_name] = joblib.load(MODEL_FILES[model_name])
-            print(f"  ✓ Loaded {model_name}")
+            print(f"  Loaded {model_name}")
         
         # Load preprocessor
         preprocessor = DataPreprocessor()
-        preprocessor.load_preprocessor()
+        if not preprocessor.load_preprocessor():
+            raise RuntimeError("Preprocessor artifacts are missing or incomplete")
         
         # Load metrics
         metrics_file = MODEL_DIR / 'metrics.joblib'
         metrics = joblib.load(metrics_file)
-        print(f"  ✓ Loaded metrics")
+        print(f"  Loaded metrics")
         
         print("="*60)
-        print("✓ All models loaded successfully!")
+        print("All models loaded successfully!")
         print("="*60 + "\n")
         
         return True
     except Exception as e:
-        print(f"\n✗ Error loading models: {e}")
+        print(f"\nError loading models: {e}")
         print("Please run 'python backend/train_model.py' first to train models.\n")
         return False
 
@@ -259,7 +260,7 @@ def main():
     
     # Load models
     if not load_all_models():
-        print("⚠ Warning: Models not loaded. Train models first.")
+        print("Warning: Models not loaded. Train models first.")
         print("Run: python backend/train_model.py\n")
         return
     

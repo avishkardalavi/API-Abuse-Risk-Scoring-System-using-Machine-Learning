@@ -7,6 +7,7 @@ import numpy as np
 from datetime import datetime
 from typing import Dict, Any, List
 import re
+from sklearn.model_selection import train_test_split
 
 def extract_ip_features(ip: str) -> Dict[str, Any]:
     """Extract features from IP address"""
@@ -187,3 +188,100 @@ def create_sample_data(n_samples: int = 100) -> pd.DataFrame:
     }
     
     return pd.DataFrame(data)
+
+def create_holdout_split(
+    df: pd.DataFrame,
+    test_size: float = 0.2,
+    strategy: str = 'time',
+    target_column: str = 'is_abuse',
+    timestamp_column: str = 'timestamp',
+    id_column: str = 'request_id',
+    random_state: int = 42
+) -> tuple[pd.DataFrame, pd.DataFrame, Dict[str, Any]]:
+    """Create a reproducible holdout split for honest model evaluation."""
+    if len(df) < 2:
+        raise ValueError("Need at least 2 rows to create a holdout split")
+
+    working_df = df.copy()
+    metadata: Dict[str, Any] = {
+        'requested_strategy': strategy,
+        'test_size': float(test_size),
+        'row_count': int(len(working_df))
+    }
+
+    if strategy == 'time' and timestamp_column in working_df.columns:
+        working_df[timestamp_column] = pd.to_datetime(working_df[timestamp_column], errors='coerce')
+        if working_df[timestamp_column].notna().any():
+            working_df = working_df.sort_values(timestamp_column).reset_index(drop=True)
+            split_index = int(len(working_df) * (1 - test_size))
+            split_index = min(max(split_index, 1), len(working_df) - 1)
+
+            train_df = working_df.iloc[:split_index].copy()
+            test_df = working_df.iloc[split_index:].copy()
+
+            metadata['strategy_used'] = 'time'
+            metadata['split_index'] = int(split_index)
+            metadata['train_size'] = int(len(train_df))
+            metadata['test_size_rows'] = int(len(test_df))
+
+            first_holdout_timestamp = test_df[timestamp_column].iloc[0]
+            metadata['holdout_start_timestamp'] = (
+                first_holdout_timestamp.isoformat()
+                if pd.notna(first_holdout_timestamp)
+                else None
+            )
+
+            if id_column in working_df.columns:
+                metadata['id_column'] = id_column
+                metadata['holdout_ids'] = test_df[id_column].astype(str).tolist()
+
+            return train_df, test_df, metadata
+
+    split_kwargs: Dict[str, Any] = {
+        'test_size': test_size,
+        'random_state': random_state
+    }
+    if target_column in working_df.columns and working_df[target_column].nunique() > 1:
+        split_kwargs['stratify'] = working_df[target_column]
+
+    train_df, test_df = train_test_split(working_df, **split_kwargs)
+    metadata['strategy_used'] = 'stratified_random'
+    metadata['train_size'] = int(len(train_df))
+    metadata['test_size_rows'] = int(len(test_df))
+    if id_column in working_df.columns:
+        metadata['id_column'] = id_column
+        metadata['holdout_ids'] = test_df[id_column].astype(str).tolist()
+
+    return train_df.copy(), test_df.copy(), metadata
+
+def restore_holdout_split(
+    df: pd.DataFrame,
+    metadata: Dict[str, Any] | None,
+    target_column: str = 'is_abuse',
+    timestamp_column: str = 'timestamp',
+    id_column: str = 'request_id',
+    random_state: int = 42
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Reconstruct a previously saved holdout split."""
+    metadata = metadata or {}
+    restored_id_column = metadata.get('id_column', id_column)
+    holdout_ids = metadata.get('holdout_ids')
+
+    if holdout_ids and restored_id_column in df.columns:
+        holdout_id_set = set(str(value) for value in holdout_ids)
+        mask = df[restored_id_column].astype(str).isin(holdout_id_set)
+        test_df = df.loc[mask].copy()
+        train_df = df.loc[~mask].copy()
+        if not test_df.empty and not train_df.empty:
+            return train_df, test_df
+
+    train_df, test_df, _ = create_holdout_split(
+        df,
+        test_size=float(metadata.get('test_size', 0.2)),
+        strategy=metadata.get('requested_strategy', metadata.get('strategy_used', 'time')),
+        target_column=target_column,
+        timestamp_column=timestamp_column,
+        id_column=restored_id_column,
+        random_state=random_state
+    )
+    return train_df, test_df

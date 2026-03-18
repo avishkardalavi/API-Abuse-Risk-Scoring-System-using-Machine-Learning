@@ -4,7 +4,7 @@ A production-ready machine learning system that analyzes API requests in real-ti
 
 ## ✨ Features
 
-- **🤖 3 ML Models**: Random Forest, XGBoost, Gradient Boosting (100% accuracy)
+- **🤖 3 ML Models**: Random Forest, XGBoost, Gradient Boosting with time-based holdout evaluation
 - **📊 Real-time Risk Scoring**: 0-100 scale with Low/Medium/High classification
 - **🌐 Interactive Web Dashboard**: Modern, responsive UI for monitoring
 - **🔌 RESTful API**: Easy integration with existing systems
@@ -157,11 +157,17 @@ fetch('http://localhost:5000/api/predict', {
 
 ## Model Performance
 
-Target Metrics:
-- Accuracy: >90%
-- Precision: >85%
-- Recall: >85%
-- F1-Score: >85%
+The project now reports holdout metrics on unseen time-ordered data instead of training on the full dataset first.
+
+Current saved holdout metrics:
+- Random Forest: Accuracy 73.88%, F1 71.20%
+- XGBoost: Accuracy 70.70%, F1 69.78%
+- Gradient Boosting: Accuracy 71.00%, F1 69.28%
+
+Important:
+- `payload_size` in the processed dataset matches `request_count` from the public source logs
+- payload-derived features are excluded from training to avoid proxy leakage
+- the training pipeline saves a label audit report at `backend/models/label_audit.json`
 
 ## Contributing
 Feel free to enhance the system with:
